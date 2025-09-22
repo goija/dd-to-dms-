@@ -1,0 +1,179 @@
+Lijkt erop dat je twee dingen wilt:
+1) Bevestiging/duiding coördinaten
+2) Voorbeeld om DD ⇄ DMS te converteren in JavaScript (en evt. op een HTML canvas te tonen)
+
+Hier is een compacte, werkende demo.
+
+HTML + CSS + JS (converter + eenvoudige canvas-plot):
+```html
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8" />
+  <title>Coördinaten Converter & Canvas Plot</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 24px auto; }
+    label { display:block; margin-top: 12px; }
+    input { width: 100%; padding: 8px; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    pre { background: #f6f7f9; padding: 10px; overflow:auto; }
+    canvas { border: 1px solid #ddd; width: 100%; height: 300px; }
+  </style>
+</head>
+<body>
+  <h1>DD ⇄ DMS Converter + Plot</h1>
+
+  <div class="row">
+    <div>
+      <h3>Decimale graden (DD)</h3>
+      <label>Latitude (φ)
+        <input id="latDD" type="number" step="any" value="51.492010491183144">
+      </label>
+      <label>Longitude (λ)
+        <input id="lonDD" type="number" step="any" value="4.269780106860473">
+      </label>
+      <button id="toDMS">Converteer naar DMS</button>
+      <pre id="outDMS"></pre>
+    </div>
+
+    <div>
+      <h3>Graden‑Minuten‑Seconden (DMS)</h3>
+      <label>Lat: graden °</label>
+      <input id="latDeg" type="number" value="51">
+      <label>Lat: minuten ′</label>
+      <input id="latMin" type="number" value="29">
+      <label>Lat: seconden ″</label>
+      <input id="latSec" type="number" step="any" value="31.2377682593184">
+      <label>Lat: hemisfeer (N/S)</label>
+      <input id="latHem" value="N">
+
+      <label>Lon: graden °</label>
+      <input id="lonDeg" type="number" value="4">
+      <label>Lon: minuten ′</label>
+      <input id="lonMin" type="number" value="16">
+      <label>Lon: seconden ″</label>
+      <input id="lonSec" type="number" step="any" value="11.20838469770282">
+      <label>Lon: hemisfeer (E/W)</label>
+      <input id="lonHem" value="E">
+
+      <button id="toDD">Converteer naar DD</button>
+      <pre id="outDD"></pre>
+    </div>
+  </div>
+
+  <h3>Canvas plot (equirectangulaire benadering)</h3>
+  <canvas id="map" width="720" height="300"></canvas>
+
+  <script>
+    // Helpers
+    function ddToDms(dd, isLat=true) {
+      const hem = isLat ? (dd >= 0 ? 'N' : 'S') : (dd >= 0 ? 'E' : 'W');
+      const abs = Math.abs(dd);
+      const deg = Math.floor(abs);
+      const minFloat = (abs - deg) * 60;
+      const min = Math.floor(minFloat);
+      const sec = (minFloat - min) * 60;
+      return {deg, min, sec, hem};
+    }
+
+    function dmsToDd(deg, min, sec, hem, isLat=true) {
+      let dd = Math.abs(deg) + (min / 60) + (sec / 3600);
+      const hemi = (hem || '').toUpperCase();
+      if (isLat && hemi === 'S') dd = -dd;
+      if (!isLat && hemi === 'W') dd = -dd;
+      return dd;
+    }
+
+    // UI bindings
+    const latDDEl = document.getElementById('latDD');
+    const lonDDEl = document.getElementById('lonDD');
+    const outDMSEl = document.getElementById('outDMS');
+    const outDDEl = document.getElementById('outDD');
+
+    document.getElementById('toDMS').onclick = () => {
+      const lat = parseFloat(latDDEl.value);
+      const lon = parseFloat(lonDDEl.value);
+      const latDMS = ddToDms(lat, true);
+      const lonDMS = ddToDms(lon, false);
+      outDMSEl.textContent =
+        `Lat: ${latDMS.deg}° ${latDMS.min}′ ${latDMS.sec.toFixed(6)}″ ${latDMS.hem}\n` +
+        `Lon: ${lonDMS.deg}° ${lonDMS.min}′ ${lonDMS.sec.toFixed(6)}″ ${lonDMS.hem}`;
+      draw(lat, lon);
+    };
+
+    document.getElementById('toDD').onclick = () => {
+      const latDeg = parseFloat(document.getElementById('latDeg').value);
+      const latMin = parseFloat(document.getElementById('latMin').value);
+      const latSec = parseFloat(document.getElementById('latSec').value);
+      const latHem = document.getElementById('latHem').value;
+
+      const lonDeg = parseFloat(document.getElementById('lonDeg').value);
+      const lonMin = parseFloat(document.getElementById('lonMin').value);
+      const lonSec = parseFloat(document.getElementById('lonSec').value);
+      const lonHem = document.getElementById('lonHem').value;
+
+      const lat = dmsToDd(latDeg, latMin, latSec, latHem, true);
+      const lon = dmsToDd(lonDeg, lonMin, lonSec, lonHem, false);
+
+      latDDEl.value = lat.toPrecision(15);
+      lonDDEl.value = lon.toPrecision(15);
+
+      outDDEl.textContent = `DD: ${lat}, ${lon}`;
+      draw(lat, lon);
+    };
+
+    // Simple equirectangular projection just for dot placement
+    function draw(lat, lon) {
+      const canvas = document.getElementById('map');
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+
+      // background
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+
+      // axes/grid
+      ctx.strokeStyle = '#e5e7eb';
+      ctx.lineWidth = 1;
+      for (let i = -180; i <= 180; i += 30) {
+        const x = ((i + 180) / 360) * canvas.width;
+        ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,canvas.height); ctx.stroke();
+      }
+      for (let j = -60; j <= 60; j += 15) {
+        const y = ((-j + 90) / 180) * canvas.height;
+        ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(canvas.width,y); ctx.stroke();
+      }
+
+      // point
+      const x = ((lon + 180) / 360) * canvas.width;
+      const y = ((-lat + 90) / 180) * canvas.height;
+
+      ctx.fillStyle = '#2563eb';
+      ctx.beginPath();
+      ctx.arc(x, y, 5, 0, Math.PI*2);
+      ctx.fill();
+
+      // label
+      ctx.fillStyle = '#111827';
+      ctx.font = '12px system-ui';
+      ctx.fillText(`${lat.toFixed(6)}, ${lon.toFixed(6)}`, x + 8, y - 8);
+    }
+
+    // initial draw
+    (function init(){
+      const lat = parseFloat(latDDEl.value);
+      const lon = parseFloat(lonDDEl.value);
+      document.getElementById('toDMS').click();
+      draw(lat, lon);
+    })();
+  </script>
+</body>
+</html>
+```
+
+Opmerking:
+- Jouw DD→DMS voorbeeld rondt logisch af. Exact voor 51.492010491183144, 4.269780106860473 is DMS ongeveer:
+  - 51° 29′ 31.2378″ N
+  - 4° 16′ 11.2084″ E
+
+Wil je ook een simpele WGS84→Web Mercator projectie of een OpenLayers/Leaflet snippet?
